@@ -1,19 +1,38 @@
+
 from fastapi import FastAPI
-from app.database.db import engine, Base
-from app.models import models
-from app.api import projects, incidents
 
-Base.metadata.create_all(bind=engine)
+from app.api import (
+    projects,
+    incidents,
+    reproduction,
+    investigations,
+    repairs,
+)
 
-app = FastAPI(title="AutoSRE Backend")
+
+app = FastAPI(
+    title="AutoSRE Backend",
+    description="Evidence-Guided Autonomous Software Recovery",
+    version="1.0.0",
+)
+
 
 app.include_router(projects.router)
 app.include_router(incidents.router)
+app.include_router(reproduction.router)
+app.include_router(investigations.router)
+app.include_router(repairs.router)
+
 
 @app.get("/")
 def home():
-    return {"message": "AutoSRE Backend is running"}
+    return {
+        "message": "AutoSRE Backend is running"
+    }
+
 
 @app.get("/health")
 def health():
-    return {"status": "healthy"}
+    return {
+        "status": "healthy"
+    }

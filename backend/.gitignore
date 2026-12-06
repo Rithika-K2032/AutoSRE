@@ -1,0 +1,25 @@
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.env
+.env.*
+!.env.example
+*.db
+*.sqlite
+*.sqlite3
+workspaces/
+.pytest_cache/
+.coverage
+htmlcov/
+.idea/
+.vscode/
+
+# Local backup and temporary test scripts
+*_before_*.py
+check_incidents.py
+inspect_db.py
+inspect_records.py
+verify_*.py
+test_olostep.py
+runner-smoke-test/
