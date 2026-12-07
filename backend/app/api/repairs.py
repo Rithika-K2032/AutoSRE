@@ -1,4 +1,4 @@
-
+﻿
 import json
 import subprocess
 from pathlib import Path
@@ -15,6 +15,7 @@ from app.models.models import (
     TestRun,
     ResearchResult,
     Repair,
+    Approval,
     ActivityLog,
 )
 from app.execution.workspace import (
@@ -424,6 +425,158 @@ def generate_incident_repair(
                 )
 
 
+@router.post("/api/repairs/{repair_id}/approve")
+def approve_repair(
+    repair_id: str,
+    db: Session = Depends(get_db),
+):
+    repair = (
+        db.query(Repair)
+        .filter(Repair.id == repair_id)
+        .first()
+    )
+
+    if not repair:
+        raise HTTPException(404, "Repair not found.")
+
+    if repair.status != "proposed":
+        raise HTTPException(
+            409,
+            "Only proposed repairs can be approved.",
+        )
+
+    if repair.validation_status != "valid":
+        raise HTTPException(
+            400,
+            "Repair must pass validation before approval.",
+        )
+
+    if repair.approval_status != "pending":
+        raise HTTPException(
+            409,
+            "Repair already has an approval decision.",
+        )
+
+    incident = (
+        db.query(Incident)
+        .filter(Incident.id == repair.incident_id)
+        .first()
+    )
+
+    if not incident:
+        raise HTTPException(404, "Incident not found.")
+
+    try:
+        repair.approval_status = "approved"
+
+        approval = Approval(
+            repair_id=repair.id,
+            approval_status="approved",
+        )
+
+        activity = ActivityLog(
+            incident_id=incident.id,
+            action="repair_approved",
+            details=json.dumps({
+                "repair_id": repair.id,
+                "approval_status": "approved",
+            }),
+        )
+
+        db.add(approval)
+        db.add(activity)
+        db.commit()
+
+        db.refresh(repair)
+
+        return {
+            "message": "Repair approved successfully.",
+            "repair_id": repair.id,
+            "approval_status": repair.approval_status,
+            "status": repair.status,
+        }
+
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            500,
+            "Could not save repair approval.",
+        )
+
+
+@router.post("/api/repairs/{repair_id}/reject")
+def reject_repair(
+    repair_id: str,
+    db: Session = Depends(get_db),
+):
+    repair = (
+        db.query(Repair)
+        .filter(Repair.id == repair_id)
+        .first()
+    )
+
+    if not repair:
+        raise HTTPException(404, "Repair not found.")
+
+    if repair.status != "proposed":
+        raise HTTPException(
+            409,
+            "Only proposed repairs can be rejected.",
+        )
+
+    if repair.approval_status != "pending":
+        raise HTTPException(
+            409,
+            "Repair already has an approval decision.",
+        )
+
+    incident = (
+        db.query(Incident)
+        .filter(Incident.id == repair.incident_id)
+        .first()
+    )
+
+    if not incident:
+        raise HTTPException(404, "Incident not found.")
+
+    try:
+        repair.approval_status = "rejected"
+        repair.status = "rejected"
+
+        approval = Approval(
+            repair_id=repair.id,
+            approval_status="rejected",
+        )
+
+        activity = ActivityLog(
+            incident_id=incident.id,
+            action="repair_rejected",
+            details=json.dumps({
+                "repair_id": repair.id,
+                "approval_status": "rejected",
+            }),
+        )
+
+        db.add(approval)
+        db.add(activity)
+        db.commit()
+
+        db.refresh(repair)
+
+        return {
+            "message": "Repair rejected successfully.",
+            "repair_id": repair.id,
+            "approval_status": repair.approval_status,
+            "status": repair.status,
+        }
+
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            500,
+            "Could not save repair rejection.",
+        )
+
 @router.post("/api/repairs/{repair_id}/apply")
 def apply_repair_in_isolated_workspace(
     repair_id: str,
@@ -450,7 +603,11 @@ def apply_repair_in_isolated_workspace(
                 409,
                 "Repair is not in proposed state.",
             )
-
+        if repair.approval_status != "approved":
+            raise HTTPException(
+                403,
+                "Repair must be approved before application.",
+            )
         incident = (
             db.query(Incident)
             .filter(Incident.id == repair.incident_id)

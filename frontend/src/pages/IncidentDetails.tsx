@@ -1,341 +1,376 @@
-import IncidentTimeline from '../components/IncidentTimeline'
-import RecoveryPanel from '../components/RecoveryPanel'
-import TestingPanel from '../components/TestingPanel'
-import ApprovalPanel from '../components/ApprovalPanel'
-import CodePatchViewer from '../components/CodePatchViewer'
-import EvidenceVerificationPanel from '../components/EvidenceVerificationPanel'
 
+import { useState } from 'react'
 import {
+  ArrowLeft,
   AlertTriangle,
-  Activity,
-  Clock,
   Bot,
-  FileText,
   Code,
   ShieldCheck,
-  Terminal,
+  Play,
+  CheckCircle,
+  FileText,
+  Loader2,
 } from 'lucide-react'
 
-function IncidentDetails({ onBack }: { onBack: () => void }) {
-  return (
-    <div className="space-y-7">
+import type { Incident } from './Incidents'
+import apiRequest from '../services/api'
 
-      {/* Back Button */}
+type ApiResult = Record<string, any>
+
+function IncidentDetails({
+  incident,
+  onBack,
+}: {
+  incident: Incident
+  onBack: () => void
+}) {
+  const [investigation, setInvestigation] = useState<ApiResult | null>(null)
+  const [repair, setRepair] = useState<ApiResult | null>(null)
+  const [repairId, setRepairId] = useState('')
+  const [verification, setVerification] = useState<ApiResult | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+
+  const runAction = async (
+    action: () => Promise<void>,
+    successMessage: string
+  ) => {
+    setBusy(true)
+    setError('')
+    setMessage('')
+
+    try {
+      await action()
+      setMessage(successMessage)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Something went wrong.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const investigate = () =>
+    runAction(async () => {
+      const result = await apiRequest<ApiResult>(
+        `/incidents/${incident.id}/investigate`,
+        { method: 'POST' }
+      )
+      setInvestigation(result)
+    }, 'AI investigation completed.')
+
+  const generateRepair = () =>
+    runAction(async () => {
+      const result = await apiRequest<ApiResult>(
+        `/incidents/${incident.id}/repair`,
+        { method: 'POST' }
+      )
+
+      setRepair(result)
+      setRepairId(result.repair_id || '')
+      setVerification(null)
+    }, 'Repair generated and validated.')
+
+  const approveRepair = () =>
+    runAction(async () => {
+      if (!repairId) throw new Error('Generate a repair first.')
+
+      const result = await apiRequest<ApiResult>(
+        `/repairs/${repairId}/approve`,
+        { method: 'POST' }
+      )
+
+      setRepair((previous) => ({ ...previous, ...result }))
+    }, 'Repair approved.')
+
+  const applyRepair = () =>
+    runAction(async () => {
+      if (!repairId) throw new Error('Generate a repair first.')
+
+      const result = await apiRequest<ApiResult>(
+        `/repairs/${repairId}/apply`,
+        { method: 'POST' }
+      )
+
+      setRepair((previous) => ({ ...previous, ...result }))
+    }, 'Repair applied in isolated workspace.')
+
+  const verifyRepair = () =>
+    runAction(async () => {
+      if (!repairId) throw new Error('Generate a repair first.')
+
+      const result = await apiRequest<ApiResult>(
+        `/repairs/${repairId}/verify`,
+        { method: 'POST' }
+      )
+
+      setVerification(result)
+      setRepair((previous) => ({ ...previous, ...result }))
+    }, 'Repair verification finished.')
+
+  const downloadReport = () => {
+    const report = `
+AUTOSRE INCIDENT REPORT
+
+Incident ID: ${incident.id}
+Title: ${incident.title}
+Status: ${incident.status}
+Reproduction: ${incident.reproduction_status || 'Not available'}
+
+Error:
+${incident.error_message}
+
+Investigation:
+${investigation?.summary || 'Not performed in this session.'}
+
+Repair:
+${repair?.explanation || 'Not generated in this session.'}
+
+Verification:
+${verification?.verification_result || 'Not verified in this session.'}
+`
+
+    const blob = new Blob([report], { type: 'text/plain' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+
+    link.href = url
+    link.download = `AutoSRE-Incident-${incident.id}.txt`
+    link.click()
+
+    URL.revokeObjectURL(url)
+  }
+
+  const showData = (data: ApiResult | null) =>
+    data ? (
+      <pre className="bg-[#080d18] text-gray-300 text-xs p-4 rounded-lg overflow-x-auto whitespace-pre-wrap">
+        {JSON.stringify(data, null, 2)}
+      </pre>
+    ) : (
+      <p className="text-gray-500 text-sm">
+        No result yet. Run the action above.
+      </p>
+    )
+
+  return (
+    <div className="space-y-6">
       <button
         onClick={onBack}
-        className="text-sm text-purple-400 hover:text-purple-300 mb-6"
+        className="flex items-center gap-2 text-purple-400 hover:text-purple-300"
       >
-        ← Back to Incidents
+        <ArrowLeft size={18} />
+        Back to Incidents
       </button>
 
-      {/* Incident Heading */}
-      <div className="flex flex-wrap justify-between items-start gap-4">
-        <div>
-          <div className="flex items-center gap-3">
-            <h1 className="text-2xl font-bold text-white">
-              Database Connection Failed
-            </h1>
-
-            <span className="bg-red-500/10 text-red-400 px-3 py-1 rounded-full text-xs">
-              CRITICAL
-            </span>
-          </div>
-
-          <p className="text-gray-400 mt-2">
-            Incident INC-001 · Payment Service
-          </p>
-        </div>
-
-        <span className="bg-yellow-500/10 text-yellow-400 px-4 py-2 rounded-lg text-sm">
-          Investigating
-        </span>
-      </div>
-
-      {/* Incident Overview */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
-
-        <div className="bg-[#111827] border border-gray-800 rounded-xl p-5">
-          <AlertTriangle className="text-red-400" size={23} />
-          <p className="text-gray-400 text-sm mt-4">Severity</p>
-          <h2 className="text-white text-xl font-semibold mt-2">
-            Critical
-          </h2>
-        </div>
-
-        <div className="bg-[#111827] border border-gray-800 rounded-xl p-5">
-          <Clock className="text-blue-400" size={23} />
-          <p className="text-gray-400 text-sm mt-4">Detected</p>
-          <h2 className="text-white text-xl font-semibold mt-2">
-            10 minutes ago
-          </h2>
-        </div>
-
-        <div className="bg-[#111827] border border-gray-800 rounded-xl p-5">
-          <Activity className="text-orange-400" size={23} />
-          <p className="text-gray-400 text-sm mt-4">Affected Service</p>
-          <h2 className="text-white text-xl font-semibold mt-2">
-            Payment API
-          </h2>
-        </div>
-
-      </div>
-
-      {/* Error Description */}
-      <div className="bg-[#111827] border border-gray-800 rounded-xl p-6">
-
-        <div className="flex items-center gap-3 mb-4">
-          <AlertTriangle className="text-red-400" size={21} />
-          <h2 className="text-white font-semibold">
-            Error Description
-          </h2>
-        </div>
-
-        <p className="text-gray-400 text-sm leading-7">
-          The Payment Service is unable to establish a connection
-          with its database. Database connection attempts are failing,
-          causing payment requests to return server errors.
+      <div>
+        <p className="text-purple-400 text-sm">Incident Details</p>
+        <h1 className="text-white text-2xl font-bold mt-1">
+          {incident.title}
+        </h1>
+        <p className="text-gray-500 text-xs mt-2 break-all">
+          Incident ID: {incident.id}
         </p>
-
-        <div className="bg-red-500/5 border border-red-500/20 rounded-lg p-4 mt-5">
-          <p className="text-red-300 text-sm font-mono">
-            ERROR: Database connection refused.
-          </p>
-        </div>
-
       </div>
 
-      {/* AI Root Cause Analysis */}
-      <div className="bg-[#111827] border border-purple-500/30 rounded-xl p-6">
-
-        <div className="flex items-center gap-3 mb-5">
-          <div className="bg-purple-500/10 p-3 rounded-lg">
-            <Bot className="text-purple-400" size={24} />
-          </div>
-
-          <div>
-            <h2 className="text-white font-semibold">
-              AI Root Cause Analysis
-            </h2>
-            <p className="text-gray-500 text-xs mt-1">
-              AI-powered incident investigation
-            </p>
-          </div>
+      <div className="bg-[#111827] border border-gray-800 rounded-xl p-6 space-y-3">
+        <div className="flex items-center gap-2 text-red-400">
+          <AlertTriangle size={20} />
+          <h2 className="font-semibold text-white">Incident Information</h2>
         </div>
 
-        <div className="space-y-4">
+        <p className="text-gray-300 text-sm">{incident.error_message}</p>
 
-          <div>
-            <p className="text-gray-500 text-xs uppercase tracking-wider">
-              Suspected Root Cause
-            </p>
-
-            <p className="text-white text-sm mt-2">
-              The application may be using an incorrect database
-              connection configuration or the database service
-              may be unavailable.
-            </p>
-          </div>
-
-          <div>
-            <p className="text-gray-500 text-xs uppercase tracking-wider">
-              Suggested Solution
-            </p>
-
-            <p className="text-gray-300 text-sm mt-2">
-              Verify the database service status, connection
-              configuration and network accessibility before
-              applying any repair.
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2 text-purple-400 text-sm pt-2">
-            <ShieldCheck size={17} />
-            Root cause requires verification
-          </div>
-
-          <p className="text-xs text-gray-500">
-            Demonstration content: actual Gemini analysis will appear
-            after backend integration.
-          </p>
-
-        </div>
-
-      </div>
-
-      {/* Application Logs */}
-      <div className="bg-[#111827] border border-gray-800 rounded-xl p-6">
-
-        <div className="flex items-center gap-3 mb-5">
-          <Terminal className="text-orange-400" size={22} />
-          <h2 className="text-white font-semibold">
-            Application Logs
-          </h2>
-        </div>
-
-        <div className="bg-[#080d18] rounded-lg p-5 font-mono text-xs space-y-3 overflow-x-auto">
-
-          <p className="text-gray-500">
-            [10:42:01] Starting Payment Service...
-          </p>
-
-          <p className="text-green-400">
-            [10:42:02] Application server started.
-          </p>
-
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
           <p className="text-gray-400">
-            [10:42:03] Attempting database connection...
+            Status: <span className="text-white">{incident.status}</span>
           </p>
-
-          <p className="text-red-400">
-            [10:42:04] ERROR: Connection refused.
+          <p className="text-gray-400">
+            Reproduction:{' '}
+            <span className="text-white">
+              {incident.reproduction_status || 'Not available'}
+            </span>
           </p>
-
-          <p className="text-red-400">
-            [10:42:05] Database connection failed.
+          <p className="text-gray-400 break-all">
+            Project: <span className="text-white">{incident.project_id}</span>
           </p>
-
-          <p className="text-yellow-400">
-            [10:42:06] Health check unsuccessful.
+          <p className="text-gray-400 break-all">
+            Commit: <span className="text-white">{incident.commit_sha || 'Not available'}</span>
           </p>
-
         </div>
-
-        <p className="text-xs text-gray-500 mt-3">
-          Demonstration logs. Actual application logs will be collected
-          by the backend.
-        </p>
-
       </div>
 
-      {/* Suggested Repair */}
-      <div className="bg-[#111827] border border-gray-800 rounded-xl p-6">
+      {error && (
+        <div className="bg-red-950/40 border border-red-800 text-red-300 rounded-lg p-4 text-sm">
+          {error}
+        </div>
+      )}
 
-        <div className="flex items-center gap-3 mb-5">
-          <Code className="text-blue-400" size={22} />
-          <h2 className="text-white font-semibold">
-            Suggested Repair
-          </h2>
+      {message && (
+        <div className="bg-green-950/30 border border-green-800 text-green-300 rounded-lg p-4 text-sm">
+          {message}
+        </div>
+      )}
+
+      <div className="bg-[#111827] border border-gray-800 rounded-xl p-6 space-y-4">
+        <div className="flex items-center gap-3">
+          <Bot className="text-purple-400" size={22} />
+          <h2 className="text-white font-semibold">AI Root Cause Investigation</h2>
         </div>
 
-        <p className="text-gray-400 text-sm mb-4">
-          AI-generated repair suggestions will appear here after
-          the investigation is completed.
+        <p className="text-gray-400 text-sm">
+          Ask Gemini to investigate the incident using the available source
+          code and test evidence.
         </p>
 
-        <div className="bg-[#080d18] rounded-lg p-5">
-          <p className="text-gray-500 text-xs mb-3">
-            REPAIR STATUS
-          </p>
+        <button
+          onClick={investigate}
+          disabled={busy}
+          className="bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white px-5 py-2 rounded-lg text-sm"
+        >
+          {busy ? 'Please wait...' : 'Run AI Investigation'}
+        </button>
 
-          <p className="text-yellow-400 text-sm">
-            Waiting for investigation and patch generation.
-          </p>
-        </div>
-
-      </div>
-
-      {/* AI Code Patch Viewer */}
-      <CodePatchViewer />
-
-      {/* Human Approval */}
-      <ApprovalPanel />
-
-      {/* Automated Testing */}
-      <TestingPanel />
-
-      {/* Application Recovery */}
-      <RecoveryPanel />
-
-      {/* Evidence-Gated Repair Verification */}
-      <EvidenceVerificationPanel />
-
-      {/* Incident Report */}
-      <div className="bg-[#111827] border border-gray-800 rounded-xl p-6">
-
-        <div className="flex flex-wrap justify-between items-center gap-4">
-
-          <div className="flex items-center gap-3">
-            <FileText className="text-blue-400" size={22} />
-            <h2 className="text-white font-semibold">
-              Incident Report
-            </h2>
+        {investigation && (
+          <div className="space-y-3">
+            <h3 className="text-white text-sm font-semibold">
+              Investigation Result
+            </h3>
+            <p className="text-gray-300 text-sm">
+              {investigation.summary}
+            </p>
+            {showData(investigation)}
           </div>
-
-          <button
-            onClick={() => {
-              const report = `
-AUTOSRE - INCIDENT REPORT
-
-Incident ID: INC-001
-Incident: Database Connection Failed
-Service: Payment Service
-Severity: Critical
-Status: Investigating
-
-ROOT CAUSE:
-Possible incorrect database connection configuration
-or unavailable database service.
-
-ERROR:
-Database connection refused.
-
-SUGGESTED SOLUTION:
-Verify database service status, connection configuration
-and network accessibility.
-
-TESTING:
-Awaiting actual backend test results.
-
-RECOVERY:
-Awaiting actual health verification.
-
-EVIDENCE VERIFICATION:
-Awaiting actual reproduction, regression, security
-and application health verification results.
-
-DECISION:
-UNVERIFIED - Evidence has not yet been collected.
-
-NOTE:
-This is a demonstration report.
-              `
-
-              const blob = new Blob([report], {
-                type: 'text/plain',
-              })
-
-              const url = URL.createObjectURL(blob)
-              const link = document.createElement('a')
-
-              link.href = url
-              link.download = 'AutoSRE-Incident-INC-001.txt'
-              link.click()
-
-              URL.revokeObjectURL(url)
-            }}
-            className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-lg text-sm"
-          >
-            Download Report
-          </button>
-
-        </div>
-
-        <p className="text-gray-400 text-sm mt-4">
-          Download a summary of the incident, suspected root cause,
-          suggested repair, testing and recovery status.
-        </p>
-
+        )}
       </div>
 
-      {/* Incident Timeline */}
-      <IncidentTimeline />
+      <div className="bg-[#111827] border border-gray-800 rounded-xl p-6 space-y-4">
+        <div className="flex items-center gap-3">
+          <Code className="text-blue-400" size={22} />
+          <h2 className="text-white font-semibold">AI Repair Generation</h2>
+        </div>
 
-      <p className="text-gray-400 text-sm mt-4">
-        A detailed incident report containing the root cause,
-        repair actions, test results and recovery information
-        will be generated here.
-      </p>
+        <p className="text-gray-400 text-sm">
+          Generate and validate a candidate code patch using the investigation.
+        </p>
 
+        <button
+          onClick={generateRepair}
+          disabled={busy || !investigation}
+          className="bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white px-5 py-2 rounded-lg text-sm"
+        >
+          Generate Repair
+        </button>
+
+        {repair && (
+          <div className="space-y-3">
+            <div className="text-sm text-gray-300">
+              <p>Validation: {repair.validation_status || 'Not available'}</p>
+              <p>Risk: {repair.risk_level || 'Not available'}</p>
+              <p>Approval: {repair.approval_status || 'Not available'}</p>
+              <p>Repair ID: {repairId}</p>
+            </div>
+            <p className="text-gray-300 text-sm">{repair.explanation}</p>
+            {repair.patch && (
+              <pre className="bg-[#080d18] text-green-300 text-xs p-4 rounded-lg overflow-x-auto whitespace-pre-wrap">
+                {repair.patch}
+              </pre>
+            )}
+            {showData(repair)}
+          </div>
+        )}
+      </div>
+
+      <div className="bg-[#111827] border border-gray-800 rounded-xl p-6 space-y-4">
+        <div className="flex items-center gap-3">
+          <ShieldCheck className="text-green-400" size={22} />
+          <h2 className="text-white font-semibold">Human Approval</h2>
+        </div>
+
+        <p className="text-gray-400 text-sm">
+          Review the generated repair before allowing it to be applied.
+        </p>
+
+        <button
+          onClick={approveRepair}
+          disabled={busy || !repairId || repair?.approval_status === 'approved'}
+          className="bg-green-700 hover:bg-green-600 disabled:opacity-40 text-white px-5 py-2 rounded-lg text-sm"
+        >
+          Approve Repair
+        </button>
+      </div>
+
+      <div className="bg-[#111827] border border-gray-800 rounded-xl p-6 space-y-4">
+        <div className="flex items-center gap-3">
+          <Play className="text-orange-400" size={22} />
+          <h2 className="text-white font-semibold">Apply Repair</h2>
+        </div>
+
+        <p className="text-gray-400 text-sm">
+          Apply the approved patch in the isolated workspace. The original
+          repository is not modified by this action.
+        </p>
+
+        <button
+          onClick={applyRepair}
+          disabled={busy || !repairId || repair?.approval_status !== 'approved' || repair?.status === 'applied_in_isolated_workspace'}
+          className="bg-orange-600 hover:bg-orange-500 disabled:opacity-40 text-white px-5 py-2 rounded-lg text-sm"
+        >
+          Apply Approved Repair
+        </button>
+      </div>
+
+      <div className="bg-[#111827] border border-gray-800 rounded-xl p-6 space-y-4">
+        <div className="flex items-center gap-3">
+          <CheckCircle className="text-green-400" size={22} />
+          <h2 className="text-white font-semibold">Automated Verification</h2>
+        </div>
+
+        <p className="text-gray-400 text-sm">
+          Run the test suite against the repaired isolated workspace.
+        </p>
+
+        <button
+          onClick={verifyRepair}
+          disabled={busy || !repairId || repair?.status !== 'applied_in_isolated_workspace'}
+          className="bg-green-700 hover:bg-green-600 disabled:opacity-40 text-white px-5 py-2 rounded-lg text-sm"
+        >
+          Verify Repair
+        </button>
+
+        {verification && (
+          <div className="space-y-3">
+            <p className={`font-semibold text-lg ${
+              verification.verification_result === 'PASSED'
+                ? 'text-green-400'
+                : 'text-red-400'
+            }`}>
+              {verification.verification_result || 'Verification completed'}
+            </p>
+            {showData(verification)}
+          </div>
+        )}
+      </div>
+
+      <div className="bg-[#111827] border border-gray-800 rounded-xl p-6">
+        <div className="flex items-center gap-3 mb-3">
+          <FileText className="text-blue-400" size={22} />
+          <h2 className="text-white font-semibold">Incident Report</h2>
+        </div>
+
+        <button
+          onClick={downloadReport}
+          className="bg-blue-600 hover:bg-blue-500 text-white px-5 py-2 rounded-lg text-sm"
+        >
+          Download Report
+        </button>
+      </div>
+
+      {busy && (
+        <p className="text-gray-400 text-sm flex items-center gap-2">
+          <Loader2 size={16} className="animate-spin" />
+          Communicating with AutoSRE backend...
+        </p>
+      )}
     </div>
   )
 }

@@ -1,3 +1,4 @@
+
 import { useState } from 'react'
 
 import Sidebar from './components/Sidebar'
@@ -5,12 +6,13 @@ import Header from './components/Header'
 
 import Dashboard from './pages/Dashboard'
 import Projects from './pages/Projects'
-import Incidents from './pages/Incidents'
+import Incidents, { type Incident } from './pages/Incidents'
 import IncidentDetails from './pages/IncidentDetails'
 import Reports from './pages/Reports'
 
 function App() {
   const [activePage, setActivePage] = useState('Dashboard')
+  const [selectedIncident, setSelectedIncident] = useState<Incident | null>(null)
 
   const renderPage = () => {
     switch (activePage) {
@@ -20,14 +22,25 @@ function App() {
       case 'Incidents':
         return (
           <Incidents
-            onSelectIncident={() => setActivePage('IncidentDetails')}
+            onSelectIncident={(incident) => {
+              setSelectedIncident(incident)
+              setActivePage('IncidentDetails')
+            }}
           />
         )
 
       case 'IncidentDetails':
-        return (
+        return selectedIncident ? (
           <IncidentDetails
+            incident={selectedIncident}
             onBack={() => setActivePage('Incidents')}
+          />
+        ) : (
+          <Incidents
+            onSelectIncident={(incident) => {
+              setSelectedIncident(incident)
+              setActivePage('IncidentDetails')
+            }}
           />
         )
 
